@@ -87,6 +87,23 @@ class Topology:
     def eligible_core_total(self) -> int:
         return sum(len(cores) for cores in self.eligible.values())
 
+    def smt2_eligible(self) -> dict[int, list[PhysicalCore]]:
+        """Eligible whole cores that expose exactly TWO online logical CPUs.
+
+        An SMT comparison job needs one such core: a primary hardware thread
+        measured alone, then measured again while its sibling runs the same
+        benchmark.  Cores with one online thread (SMT disabled) or more than
+        two threads cannot host the comparison and are excluded.
+        """
+        return {
+            node: [c for c in cores if len(c.logical_cpus) == 2]
+            for node, cores in sorted(self.eligible.items())
+        }
+
+    @property
+    def smt2_core_total(self) -> int:
+        return sum(len(cores) for cores in self.smt2_eligible().values())
+
     def max_eligible_per_node(self) -> int:
         return max((len(c) for c in self.eligible.values()), default=0)
 
@@ -268,6 +285,74 @@ class CoreAllocator:
 
     def free_core_count(self, node: int) -> int:
         return len(self.free.get(node, set()))
+
+    # ------------------------------------------------------------------ SMT2
+    def smt2_free(self) -> dict[int, set[tuple[int, int, int]]]:
+        """Per-node sets of currently free eligible 2-thread whole cores."""
+        smt2 = self.topology.smt2_eligible()
+        return {
+            node: self.free.get(node, set()) & {c.key for c in cores}
+            for node, cores in smt2.items()
+        }
+
+    def smt2_capacity_exists(self) -> bool:
+        """True if any NUMA node ever contains an eligible 2-thread core."""
+        return any(cores for cores in self.topology.smt2_eligible().values())
+
+    def smt2_capacity_report(self) -> str:
+        """Chinese explanation of why no SMT comparison core can be offered."""
+        per_node_eligible = {
+            node: len(self.topology.eligible.get(node, []))
+            for node in sorted(self.topology.nodes)
+        }
+        per_node_smt2 = {
+            node: len(cores) for node, cores in self.topology.smt2_eligible().items()
+        }
+        # Distinguish "no eligible core at all (mask splits siblings)" from
+        # "eligible cores exist but none has two online threads (SMT off)".
+        if self.topology.eligible_core_total == 0 and self.topology.ineligible:
+            cause = (
+                "当前服务进程亲和掩码没有覆盖任何物理核的全部在线兄弟线程"
+                "（同核部分逻辑 CPU 被掩码排除），所有物理核都不可分配"
+            )
+        elif self.topology.eligible_core_total > 0:
+            cause = "可分配整核都只有一条在线逻辑 CPU（通常是 SMT/超线程已关闭）"
+        else:
+            cause = "未发现任何满足条件的物理整核（拓扑信息缺失或 CPU 离线）"
+        return (
+            "没有可用于 SMT 对照的合格整核：需要一颗含且仅含两条在线逻辑 CPU、"
+            f"且两条线程都在服务进程亲和掩码内的物理整核；{cause}。"
+            f"各 NUMA 节点可分配整核数为 {per_node_eligible}，"
+            f"其中双线程（SMT2）整核数为 {per_node_smt2}。"
+        )
+
+    def allocate_smt2_core(self, job_id: str) -> CoreLease | None:
+        """Reserve one free eligible 2-thread whole core on one NUMA node.
+
+        Returns ``None`` when every such core is currently held by another
+        job (the comparison stays queued).  When several nodes offer a free
+        core, the node with the fewest currently-free SMT2 cores wins, ties
+        broken by NUMA id; within the node, cores are picked deterministically.
+        """
+        candidates: list[tuple[int, int]] = []
+        for node, keys in self.smt2_free().items():
+            if keys:
+                candidates.append((len(keys), node))
+        if not candidates:
+            return None
+        _, node = min(candidates, key=lambda item: (item[0], item[1]))
+        chosen = sorted(self.smt2_free()[node])[0]
+        self.free[node].remove(chosen)
+        core = self._cores_by_key[chosen]
+        lease = CoreLease(job_id=job_id, numa_node=node, cores=[core])
+        self.held_by_job[job_id] = lease
+        return lease
+
+    def free_smt2_snapshot(self) -> dict[int, list[dict]]:
+        return {
+            node: [self._cores_by_key[k].to_dict() for k in sorted(keys)]
+            for node, keys in sorted(self.smt2_free().items())
+        }
 
     def free_snapshot(self) -> dict[int, list[dict]]:
         return {

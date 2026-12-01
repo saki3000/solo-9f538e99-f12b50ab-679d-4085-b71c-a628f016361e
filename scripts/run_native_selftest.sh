@@ -23,8 +23,9 @@ fi
 echo "== unit tests =="
 .venv/bin/python -m unittest discover -s tests -v
 
-echo "== starting uvicorn on ${BASE_URL} (JOB_STARTUP_GATE_DELAY_MS=250) =="
+echo "== starting uvicorn on ${BASE_URL} (JOB_STARTUP_GATE_DELAY_MS=250, SMT_SWITCH_DELAY_MS=400) =="
 JOB_STARTUP_GATE_DELAY_MS=250 \
+SMT_SWITCH_DELAY_MS=400 \
   .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "${PORT}" \
   > /tmp/cpu-sched-uvicorn.log 2>&1 &
 SRV_PID=$!
@@ -42,4 +43,5 @@ for i in $(seq 1 60); do
 done
 
 .venv/bin/python scripts/selftest.py --base-url "${BASE_URL}" \
-  --cancel-iterations 3 --report /tmp/cpu-sched-selftest-report.json
+  --cancel-iterations 3 --require-smt-switch \
+  --report /tmp/cpu-sched-selftest-report.json

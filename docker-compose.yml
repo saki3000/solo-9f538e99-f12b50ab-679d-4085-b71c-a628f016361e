@@ -27,6 +27,9 @@ services:
       # 启动闸门延迟默认 0；自测竞态时可用 JOB_STARTUP_GATE_DELAY_MS=250
       # 制造“绑核就绪后、开闸前”的取消窗口。
       JOB_STARTUP_GATE_DELAY_MS: "0"
+      # SMT 对照作业两段之间的换段等待，默认 0；自测“换段取消”时设为 400
+      # 以制造确定性的换段取消窗口（生产保持 0）。
+      SMT_SWITCH_DELAY_MS: "0"
       JOB_CANCEL_GRACE_SECONDS: "5"
       JOB_MAX_RECORDS: "1000"
       TZ: UTC

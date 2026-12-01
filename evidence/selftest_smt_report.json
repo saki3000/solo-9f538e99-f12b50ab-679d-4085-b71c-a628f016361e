@@ -1,0 +1,598 @@
+{
+  "base_url": "http://127.0.0.1:8020",
+  "elapsed_seconds": 17.16222620010376,
+  "passed": 118,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "GET /docs 返回 200 且为 Swagger 页面",
+      "ok": true,
+      "detail": "bytes=891"
+    },
+    {
+      "name": "/docs 引用本地 vendored Swagger 资源（离线可用）",
+      "ok": true,
+      "detail": "local_ref=True cdn_ref=False"
+    },
+    {
+      "name": "本地 swagger-ui-bundle.js 可下载且体积正常",
+      "ok": true,
+      "detail": "status=200 bytes=1466324 ctype=text/javascript; charset=utf-8"
+    },
+    {
+      "name": "本地 swagger-ui.css 可下载",
+      "ok": true,
+      "detail": "status=200 bytes=154985"
+    },
+    {
+      "name": "OpenAPI 包含提交/查询/取消/拓扑/SMT 对照路由（含 /api 别名）",
+      "ok": true,
+      "detail": "status=200, missing=[]"
+    },
+    {
+      "name": "/health 正常",
+      "ok": true,
+      "detail": "{\"status\": \"ok\", \"service\": \"cpu-whole-core-scheduler\", \"version\": \"1.0.0\", \"time\": \"2026-12-01T23:42:50+00:00\", \"active_jobs\": 0, \"queued_jobs\": 0, \"eligible_whole_cores\": 6}"
+    },
+    {
+      "name": "未知作业返回 404",
+      "ok": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "并发提交返回 201",
+      "ok": true,
+      "detail": "status=201 body=c5b0d4bc97b0"
+    },
+    {
+      "name": "并发提交返回 201",
+      "ok": true,
+      "detail": "status=201 body=f800b509225b"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 作业终态 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): ops_per_second 为正数",
+      "ok": true,
+      "detail": "ops/s=12822.806, total=26290, elapsed=2.050253"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 分配核数 == 请求 3",
+      "ok": true,
+      "detail": "allocated=3 requested=3"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 核 (0, 0, 4) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[6, 7] topo=[6, 7]"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 核 (0, 0, 5) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[8, 9] topo=[8, 9]"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 核 (0, 0, 6) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[10, 11] topo=[10, 11]"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 只使用同一个 NUMA 节点",
+      "ok": true,
+      "detail": "nodes=[0]"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): bound_cpus 等于所分配整核的全部兄弟线程",
+      "ok": true,
+      "detail": "bound=[6, 7, 8, 9, 10, 11] expected=[6, 7, 8, 9, 10, 11]"
+    },
+    {
+      "name": "并发作业A(c5b0d4bc97b0): 绑定 CPU 全部在线且在服务亲和掩码内",
+      "ok": true,
+      "detail": "bound=[6, 7, 8, 9, 10, 11]"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 作业终态 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "并发作业B(f800b509225b): ops_per_second 为正数",
+      "ok": true,
+      "detail": "ops/s=13647.797, total=27996, elapsed=2.05132"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 分配核数 == 请求 3",
+      "ok": true,
+      "detail": "allocated=3 requested=3"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 核 (0, 0, 0) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[0, 1] topo=[0, 1]"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 核 (0, 0, 1) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[2, 3] topo=[2, 3]"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 核 (0, 0, 2) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[4, 5] topo=[4, 5]"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 只使用同一个 NUMA 节点",
+      "ok": true,
+      "detail": "nodes=[0]"
+    },
+    {
+      "name": "并发作业B(f800b509225b): bound_cpus 等于所分配整核的全部兄弟线程",
+      "ok": true,
+      "detail": "bound=[0, 1, 2, 3, 4, 5] expected=[0, 1, 2, 3, 4, 5]"
+    },
+    {
+      "name": "并发作业B(f800b509225b): 绑定 CPU 全部在线且在服务亲和掩码内",
+      "ok": true,
+      "detail": "bound=[0, 1, 2, 3, 4, 5]"
+    },
+    {
+      "name": "并发两作业绑定的逻辑 CPU 集合互不相交",
+      "ok": true,
+      "detail": "A=[6, 7, 8, 9, 10, 11] B=[0, 1, 2, 3, 4, 5]"
+    },
+    {
+      "name": "并发两作业占用的物理整核互不相交",
+      "ok": true,
+      "detail": "A_cores=[(0, 0, 4), (0, 0, 5), (0, 0, 6)] B_cores=[(0, 0, 0), (0, 0, 1), (0, 0, 2)]"
+    },
+    {
+      "name": "两作业合计占用不超过可分配整核数",
+      "ok": true,
+      "detail": "used=6 E=6"
+    },
+    {
+      "name": "提交占满整节点的 Q1 返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Q1 已分配全部 E 个整核",
+      "ok": true,
+      "detail": "allocated=6 E=6"
+    },
+    {
+      "name": "提交 Q2 返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Q1 正常 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "Q1 先回收子进程再释放核（事件顺序 child_reaped < cores_released）",
+      "ok": true,
+      "detail": "reaped=1796168575.0303047 released=1796168575.0303495"
+    },
+    {
+      "name": "Q2 曾处于 queued 等待",
+      "ok": true,
+      "detail": "采样到 queued 状态"
+    },
+    {
+      "name": "Q2 在 Q1 释放核后启动并 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "Q2 分配时刻不早于 Q1 释放时刻（核未提前腾退）",
+      "ok": true,
+      "detail": "Q2_allocated=1796168575.0304468 Q1_released=1796168575.0303495"
+    },
+    {
+      "name": "Q2 绑定 1 个整核且 ops>0",
+      "ok": true,
+      "detail": "cores=1 ops/s=24155.934"
+    },
+    {
+      "name": "全部作业结束后空闲整核恢复为 E",
+      "ok": true,
+      "detail": "free=6 E=6"
+    },
+    {
+      "name": "提交 7 核请求返回 201（作业级失败而非 422）",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "超额作业终态为 failed",
+      "ok": true,
+      "detail": "state=failed"
+    },
+    {
+      "name": "失败原因说明无法在同一 NUMA 节点凑齐整核/掩码限制",
+      "ok": true,
+      "detail": "请求 7 个物理整核，但各 NUMA 节点在服务进程亲和掩码内可凑出的整核数为 {0: 6}；没有任何同一 NUMA 节点能提供 7 个全部满足『同核在线逻辑CPU均在掩码内』的整核"
+    },
+    {
+      "name": "被拒作业未绑定任何 CPU",
+      "ok": true,
+      "detail": "bound=[]"
+    },
+    {
+      "name": "cancel#1: 提交返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#1: 取消接口受理 (HTTP 200, cancel_accepted=true)",
+      "ok": true,
+      "detail": "status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': '10d7fd6ad68a', 'kind': 'benchmark', 'name': 'cancel-race-0', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'starting', 'can"
+    },
+    {
+      "name": "cancel#1: 重复取消幂等返回 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancel#1: 作业终态 cancelled",
+      "ok": true,
+      "detail": "state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#1: 取消后未派发跑分（无 benchmark_finished/开闸）",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#1: 事件链包含 cancel_requested、child_reaped、cores_released",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#1: 先回收子进程再释放核",
+      "ok": true,
+      "detail": "reaped=1796168576.3956337 released=1796168576.3958597"
+    },
+    {
+      "name": "cancel#1: 取消回收后空闲整核恢复为 E=6",
+      "ok": true,
+      "detail": "free=6"
+    },
+    {
+      "name": "cancel#1: 取消后探针作业提交 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#1: 探针作业 succeeded 且 ops>0（腾核可用）",
+      "ok": true,
+      "detail": "state=succeeded ops/s=24381.206 reason=None cpus=[0, 1]"
+    },
+    {
+      "name": "cancel#2: 提交返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#2: 取消接口受理 (HTTP 200, cancel_accepted=true)",
+      "ok": true,
+      "detail": "status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': 'aad545cf34b7', 'kind': 'benchmark', 'name': 'cancel-race-1', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'starting', 'can"
+    },
+    {
+      "name": "cancel#2: 重复取消幂等返回 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancel#2: 作业终态 cancelled",
+      "ok": true,
+      "detail": "state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#2: 取消后未派发跑分（无 benchmark_finished/开闸）",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#2: 事件链包含 cancel_requested、child_reaped、cores_released",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#2: 先回收子进程再释放核",
+      "ok": true,
+      "detail": "reaped=1796168577.7693508 released=1796168577.7694385"
+    },
+    {
+      "name": "cancel#2: 取消回收后空闲整核恢复为 E=6",
+      "ok": true,
+      "detail": "free=6"
+    },
+    {
+      "name": "cancel#2: 取消后探针作业提交 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#2: 探针作业 succeeded 且 ops>0（腾核可用）",
+      "ok": true,
+      "detail": "state=succeeded ops/s=25499.491 reason=None cpus=[0, 1]"
+    },
+    {
+      "name": "cancel#3: 提交返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#3: 取消接口受理 (HTTP 200, cancel_accepted=true)",
+      "ok": true,
+      "detail": "status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': '9eccce0add7a', 'kind': 'benchmark', 'name': 'cancel-race-2', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'starting', 'can"
+    },
+    {
+      "name": "cancel#3: 重复取消幂等返回 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancel#3: 作业终态 cancelled",
+      "ok": true,
+      "detail": "state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#3: 取消后未派发跑分（无 benchmark_finished/开闸）",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#3: 事件链包含 cancel_requested、child_reaped、cores_released",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#3: 先回收子进程再释放核",
+      "ok": true,
+      "detail": "reaped=1796168579.1369128 released=1796168579.137074"
+    },
+    {
+      "name": "cancel#3: 取消回收后空闲整核恢复为 E=6",
+      "ok": true,
+      "detail": "free=6"
+    },
+    {
+      "name": "cancel#3: 取消后探针作业提交 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#3: 探针作业 succeeded 且 ops>0（腾核可用）",
+      "ok": true,
+      "detail": "state=succeeded ops/s=25495.528 reason=None cpus=[0, 1]"
+    },
+    {
+      "name": "系统中无残留 app.bench_worker 子进程",
+      "ok": true,
+      "detail": "leftovers=[]"
+    },
+    {
+      "name": "拓扑输出包含双线程（SMT2）整核统计",
+      "ok": true,
+      "detail": "smt2_eligible_whole_core_total=6"
+    },
+    {
+      "name": "NUMA0 节点含 SMT2 整核/空闲计数字段",
+      "ok": true,
+      "detail": "{'smt2_eligible_whole_cores': 6, 'smt2_free_whole_cores': 6}"
+    },
+    {
+      "name": "SMT2 整核统计与拓扑枚举一致",
+      "ok": true,
+      "detail": "reported=6 enumerated=6"
+    },
+    {
+      "name": "提交 SMT 对照作业返回 201",
+      "ok": true,
+      "detail": "status=201 body={'id': 'dc026def319e', 'kind': 'smt_comparison', 'name': 'e2e-smt', 'duration_seconds': 1.5, 'physical_cores': 1, 'state': 'queued', 'cancel_requested': False, 'numa_node': None, 'allocated_cores': [], 'bound_cpus': [], 'pid': None, 'ops_pe"
+    },
+    {
+      "name": "SMT 对照作业终态 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "成功后才发布对照成绩（smt_comparison 非空且 published=true）",
+      "ok": true,
+      "detail": "smt={'core': {'numa_node': 0, 'package_id': 0, 'core_id': 0, 'logical_cpus': [0, 1]}, 'primary_logical_cpu': 0, 'sibling_logical_cpu': 1, 'solo': {'phase': 'solo', 'bound_cpus': [0], 'duration_seconds': 1.5, 'wall_elapsed_seconds': 1.504819, 'cpu_stats': [{'logical_cpu': 0, 'ops_per_second': 22332.902, "
+    },
+    {
+      "name": "SMT 作业聚合级 ops_per_second 保持为空（成绩在 smt_comparison 内）",
+      "ok": true,
+      "detail": "ops_per_second=None"
+    },
+    {
+      "name": "对照独占一颗整核且两条逻辑 CPU 与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "core={'numa_node': 0, 'package_id': 0, 'core_id': 0, 'logical_cpus': [0, 1]} topo=[0, 1]"
+    },
+    {
+      "name": "被比较/兄弟逻辑 CPU 均在线且在服务亲和掩码内",
+      "ok": true,
+      "detail": "primary=0 sibling=1"
+    },
+    {
+      "name": "单跑段只绑定 primary 一条逻辑 CPU",
+      "ok": true,
+      "detail": "solo_bound=[0] primary=0"
+    },
+    {
+      "name": "并行段绑定同核两条逻辑 CPU",
+      "ok": true,
+      "detail": "parallel_bound=[0, 1]"
+    },
+    {
+      "name": "单跑段仅含 primary 的逐 CPU 成绩",
+      "ok": true,
+      "detail": "stats_cpus=[0]"
+    },
+    {
+      "name": "并行段含两条逻辑 CPU 的逐 CPU 成绩",
+      "ok": true,
+      "detail": "stats_cpus=[0, 1]"
+    },
+    {
+      "name": "单跑段 cpu0 ops/s 与运算次数均为正",
+      "ok": true,
+      "detail": "{'logical_cpu': 0, 'ops_per_second': 22332.902, 'operations': 33500, 'elapsed_seconds': 1.500029}"
+    },
+    {
+      "name": "并行段 cpu0 ops/s 与运算次数均为正",
+      "ok": true,
+      "detail": "{'logical_cpu': 0, 'ops_per_second': 12825.248, 'operations': 19238, 'elapsed_seconds': 1.50001}"
+    },
+    {
+      "name": "并行段 cpu1 ops/s 与运算次数均为正",
+      "ok": true,
+      "detail": "{'logical_cpu': 1, 'ops_per_second': 12730.917, 'operations': 19097, 'elapsed_seconds': 1.500049}"
+    },
+    {
+      "name": "两段各自填写时长一致（duration_seconds=1.5）",
+      "ok": true,
+      "detail": "solo=1.5 parallel=1.5"
+    },
+    {
+      "name": "顶层 solo/parallel ops/s 与逐 CPU 成绩一致",
+      "ok": true,
+      "detail": "top=(22332.902,12825.248) per_cpu=(22332.902,12825.248)"
+    },
+    {
+      "name": "变化百分比 = (并行-单跑)/单跑×100（保留两位）",
+      "ok": true,
+      "detail": "change=-42.57 expected=-42.57"
+    },
+    {
+      "name": "作业 bound_cpus 覆盖整核两条兄弟线程",
+      "ok": true,
+      "detail": "bound=[0, 1]"
+    },
+    {
+      "name": "最后一段子进程回收后才释放整核（child_reaped <= cores_released）",
+      "ok": true,
+      "detail": "reaped=1796168585.25289 released=1796168585.2529566"
+    },
+    {
+      "name": "事件链包含 smt_core_assigned",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "事件链包含 smt_solo_phase_start",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "事件链包含 smt_solo_phase_finished",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "事件链包含 smt_phase_switch",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "事件链包含 smt_parallel_phase_start",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "事件链包含 smt_parallel_phase_finished",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "事件链包含 smt_comparison_published",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']"
+    },
+    {
+      "name": "两段各开一次闸门（start_gate_opened 出现两次）",
+      "ok": true,
+      "detail": "count=2"
+    },
+    {
+      "name": "SMT 对照结束后空闲整核恢复",
+      "ok": true,
+      "detail": "free=6 E=6"
+    },
+    {
+      "name": "提交长时长 SMT 对照作业返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "换段窗口内取消被受理（200, cancel_accepted=true）",
+      "ok": true,
+      "detail": "status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': '211e31fb9cfc', 'kind': 'smt_comparison', 'name': 'smt-switch-cancel', 'duration_seconds': 1.0, 'physical_cores': "
+    },
+    {
+      "name": "采样到换段检查点（smt_phase_switch 之后、并行段之前）",
+      "ok": true,
+      "detail": "last_events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch']"
+    },
+    {
+      "name": "换段取消作业终态 cancelled",
+      "ok": true,
+      "detail": "state=cancelled events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'cancel_requested', 'smt_cancel_at_switch', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "单跑段已完成但并行段从未启动",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'cancel_requested', 'smt_cancel_at_switch', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "事件链含 smt_cancel_at_switch",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'cancel_requested', 'smt_cancel_at_switch', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "取消后不发布对照成绩（smt_comparison 为空）",
+      "ok": true,
+      "detail": "smt=None"
+    },
+    {
+      "name": "取消后无聚合 ops/s 成绩",
+      "ok": true,
+      "detail": "ops=None"
+    },
+    {
+      "name": "先回收子进程再释放整核",
+      "ok": true,
+      "detail": "reaped=1796168586.5771067 released=1796168586.5771825"
+    },
+    {
+      "name": "换段取消回收后空闲整核恢复为 E=6",
+      "ok": true,
+      "detail": "free=6"
+    },
+    {
+      "name": "换段取消后探针作业提交 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "探针作业 succeeded 且 ops>0（腾出的整核可用）",
+      "ok": true,
+      "detail": "state=succeeded ops/s=25559.015 cpus=[0, 1]"
+    },
+    {
+      "name": "系统中无残留 app.bench_worker 子进程",
+      "ok": true,
+      "detail": "leftovers=[]"
+    }
+  ]
+}

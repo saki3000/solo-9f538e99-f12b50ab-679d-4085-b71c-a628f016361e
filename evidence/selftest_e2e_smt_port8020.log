@@ -1,0 +1,164 @@
+Self-test against http://127.0.0.1:8020  (python 3.11.2)
+health: {"status": "ok", "service": "cpu-whole-core-scheduler", "version": "1.0.0", "time": "2026-12-01T23:42:50+00:00", "active_jobs": 0, "queued_jobs": 0, "eligible_whole_cores": 6}
+[PASS] GET /docs 返回 200 且为 Swagger 页面 — bytes=891
+[PASS] /docs 引用本地 vendored Swagger 资源（离线可用） — local_ref=True cdn_ref=False
+[PASS] 本地 swagger-ui-bundle.js 可下载且体积正常 — status=200 bytes=1466324 ctype=text/javascript; charset=utf-8
+[PASS] 本地 swagger-ui.css 可下载 — status=200 bytes=154985
+
+== 0. OpenAPI / 健康检查 / 404 ==
+[PASS] OpenAPI 包含提交/查询/取消/拓扑/SMT 对照路由（含 /api 别名） — status=200, missing=[]
+[PASS] /health 正常 — {"status": "ok", "service": "cpu-whole-core-scheduler", "version": "1.0.0", "time": "2026-12-01T23:42:50+00:00", "active_jobs": 0, "queued_jobs": 0, "eligible_whole_cores": 6}
+[PASS] 未知作业返回 404 — status=404
+topology: online=12 cpus affinity=12 cpus eligible_total=6 per_node={0: 6}
+  NUMA0: 6 cores, 6 eligible, 6 free
+    - pkg0 core0 logical_cpus=[0,1] allocatable
+    - pkg0 core1 logical_cpus=[2,3] allocatable
+    - pkg0 core2 logical_cpus=[4,5] allocatable
+    - pkg0 core4 logical_cpus=[6,7] allocatable
+    - pkg0 core5 logical_cpus=[8,9] allocatable
+    - pkg0 core6 logical_cpus=[10,11] allocatable
+
+== 1. 并发分核（两个作业同时跑，各领整核） ==
+topology: eligible whole cores per node={0: 6}; concurrent jobs request 3 core(s) each
+[PASS] 并发提交返回 201 — status=201 body=c5b0d4bc97b0
+[PASS] 并发提交返回 201 — status=201 body=f800b509225b
+[PASS] 并发作业A(c5b0d4bc97b0): 作业终态 succeeded — state=succeeded reason=None
+[PASS] 并发作业A(c5b0d4bc97b0): ops_per_second 为正数 — ops/s=12822.806, total=26290, elapsed=2.050253
+[PASS] 并发作业A(c5b0d4bc97b0): 分配核数 == 请求 3 — allocated=3 requested=3
+[PASS] 并发作业A(c5b0d4bc97b0): 核 (0, 0, 4) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[6, 7] topo=[6, 7]
+[PASS] 并发作业A(c5b0d4bc97b0): 核 (0, 0, 5) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[8, 9] topo=[8, 9]
+[PASS] 并发作业A(c5b0d4bc97b0): 核 (0, 0, 6) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[10, 11] topo=[10, 11]
+[PASS] 并发作业A(c5b0d4bc97b0): 只使用同一个 NUMA 节点 — nodes=[0]
+[PASS] 并发作业A(c5b0d4bc97b0): bound_cpus 等于所分配整核的全部兄弟线程 — bound=[6, 7, 8, 9, 10, 11] expected=[6, 7, 8, 9, 10, 11]
+[PASS] 并发作业A(c5b0d4bc97b0): 绑定 CPU 全部在线且在服务亲和掩码内 — bound=[6, 7, 8, 9, 10, 11]
+[PASS] 并发作业B(f800b509225b): 作业终态 succeeded — state=succeeded reason=None
+[PASS] 并发作业B(f800b509225b): ops_per_second 为正数 — ops/s=13647.797, total=27996, elapsed=2.05132
+[PASS] 并发作业B(f800b509225b): 分配核数 == 请求 3 — allocated=3 requested=3
+[PASS] 并发作业B(f800b509225b): 核 (0, 0, 0) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[0, 1] topo=[0, 1]
+[PASS] 并发作业B(f800b509225b): 核 (0, 0, 1) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[2, 3] topo=[2, 3]
+[PASS] 并发作业B(f800b509225b): 核 (0, 0, 2) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[4, 5] topo=[4, 5]
+[PASS] 并发作业B(f800b509225b): 只使用同一个 NUMA 节点 — nodes=[0]
+[PASS] 并发作业B(f800b509225b): bound_cpus 等于所分配整核的全部兄弟线程 — bound=[0, 1, 2, 3, 4, 5] expected=[0, 1, 2, 3, 4, 5]
+[PASS] 并发作业B(f800b509225b): 绑定 CPU 全部在线且在服务亲和掩码内 — bound=[0, 1, 2, 3, 4, 5]
+[PASS] 并发两作业绑定的逻辑 CPU 集合互不相交 — A=[6, 7, 8, 9, 10, 11] B=[0, 1, 2, 3, 4, 5]
+[PASS] 并发两作业占用的物理整核互不相交 — A_cores=[(0, 0, 4), (0, 0, 5), (0, 0, 6)] B_cores=[(0, 0, 0), (0, 0, 1), (0, 0, 2)]
+[PASS] 两作业合计占用不超过可分配整核数 — used=6 E=6
+  >> A ops/s=12822.806 total=26290 cpus=[6, 7, 8, 9, 10, 11]
+  >> B ops/s=13647.797 total=27996 cpus=[0, 1, 2, 3, 4, 5]
+
+== 2. 超售排队与释放后启动 ==
+[PASS] 提交占满整节点的 Q1 返回 201 — status=201
+[PASS] Q1 已分配全部 E 个整核 — allocated=6 E=6
+[PASS] 提交 Q2 返回 201 — status=201
+[PASS] Q1 正常 succeeded — state=succeeded reason=None
+[PASS] Q1 先回收子进程再释放核（事件顺序 child_reaped < cores_released） — reaped=1796168575.0303047 released=1796168575.0303495
+[PASS] Q2 曾处于 queued 等待 — 采样到 queued 状态
+[PASS] Q2 在 Q1 释放核后启动并 succeeded — state=succeeded reason=None
+[PASS] Q2 分配时刻不早于 Q1 释放时刻（核未提前腾退） — Q2_allocated=1796168575.0304468 Q1_released=1796168575.0303495
+[PASS] Q2 绑定 1 个整核且 ops>0 — cores=1 ops/s=24155.934
+  >> Q1 cpus=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] ops/s=25732.778
+  >> Q2 cpus=[0, 1] ops/s=24155.934
+[PASS] 全部作业结束后空闲整核恢复为 E — free=6 E=6
+
+== 3. 凑不齐整核 -> 拒绝派工并给出原因 ==
+[PASS] 提交 7 核请求返回 201（作业级失败而非 422） — status=201
+[PASS] 超额作业终态为 failed — state=failed
+[PASS] 失败原因说明无法在同一 NUMA 节点凑齐整核/掩码限制 — 请求 7 个物理整核，但各 NUMA 节点在服务进程亲和掩码内可凑出的整核数为 {0: 6}；没有任何同一 NUMA 节点能提供 7 个全部满足『同核在线逻辑CPU均在掩码内』的整核
+[PASS] 被拒作业未绑定任何 CPU — bound=[]
+  >> failure_reason: 请求 7 个物理整核，但各 NUMA 节点在服务进程亲和掩码内可凑出的整核数为 {0: 6}；没有任何同一 NUMA 节点能提供 7 个全部满足『同核在线逻辑CPU均在掩码内』的整核
+
+== 4. 启动中取消竞态（3 轮）+ 腾核复用 ==
+[PASS] cancel#1: 提交返回 201 — status=201
+[PASS] cancel#1: 取消接口受理 (HTTP 200, cancel_accepted=true) — status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': '10d7fd6ad68a', 'kind': 'benchmark', 'name': 'cancel-race-0', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'starting', 'can
+[PASS] cancel#1: 重复取消幂等返回 200
+[PASS] cancel#1: 作业终态 cancelled — state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#1: 取消后未派发跑分（无 benchmark_finished/开闸） — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#1: 事件链包含 cancel_requested、child_reaped、cores_released — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#1: 先回收子进程再释放核 — reaped=1796168576.3956337 released=1796168576.3958597
+  >> cancel#1 pre_cancel_state=starting gate_race_won=True events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+     reason: 取消在启动阶段受理：绑核虽已就绪，开始闸门未开启，跑分未派发
+[PASS] cancel#1: 取消回收后空闲整核恢复为 E=6 — free=6
+[PASS] cancel#1: 取消后探针作业提交 201 — status=201
+[PASS] cancel#1: 探针作业 succeeded 且 ops>0（腾核可用） — state=succeeded ops/s=24381.206 reason=None cpus=[0, 1]
+  >> cancel#1 probe cpus=[0, 1] ops/s=24381.206
+[PASS] cancel#2: 提交返回 201 — status=201
+[PASS] cancel#2: 取消接口受理 (HTTP 200, cancel_accepted=true) — status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': 'aad545cf34b7', 'kind': 'benchmark', 'name': 'cancel-race-1', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'starting', 'can
+[PASS] cancel#2: 重复取消幂等返回 200
+[PASS] cancel#2: 作业终态 cancelled — state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#2: 取消后未派发跑分（无 benchmark_finished/开闸） — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#2: 事件链包含 cancel_requested、child_reaped、cores_released — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#2: 先回收子进程再释放核 — reaped=1796168577.7693508 released=1796168577.7694385
+  >> cancel#2 pre_cancel_state=starting gate_race_won=True events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+     reason: 取消在启动阶段受理：绑核虽已就绪，开始闸门未开启，跑分未派发
+[PASS] cancel#2: 取消回收后空闲整核恢复为 E=6 — free=6
+[PASS] cancel#2: 取消后探针作业提交 201 — status=201
+[PASS] cancel#2: 探针作业 succeeded 且 ops>0（腾核可用） — state=succeeded ops/s=25499.491 reason=None cpus=[0, 1]
+  >> cancel#2 probe cpus=[0, 1] ops/s=25499.491
+[PASS] cancel#3: 提交返回 201 — status=201
+[PASS] cancel#3: 取消接口受理 (HTTP 200, cancel_accepted=true) — status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': '9eccce0add7a', 'kind': 'benchmark', 'name': 'cancel-race-2', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'starting', 'can
+[PASS] cancel#3: 重复取消幂等返回 200
+[PASS] cancel#3: 作业终态 cancelled — state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#3: 取消后未派发跑分（无 benchmark_finished/开闸） — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#3: 事件链包含 cancel_requested、child_reaped、cores_released — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#3: 先回收子进程再释放核 — reaped=1796168579.1369128 released=1796168579.137074
+  >> cancel#3 pre_cancel_state=starting gate_race_won=True events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+     reason: 取消在启动阶段受理：绑核虽已就绪，开始闸门未开启，跑分未派发
+[PASS] cancel#3: 取消回收后空闲整核恢复为 E=6 — free=6
+[PASS] cancel#3: 取消后探针作业提交 201 — status=201
+[PASS] cancel#3: 探针作业 succeeded 且 ops>0（腾核可用） — state=succeeded ops/s=25495.528 reason=None cpus=[0, 1]
+  >> cancel#3 probe cpus=[0, 1] ops/s=25495.528
+[PASS] 系统中无残留 app.bench_worker 子进程 — leftovers=[]
+
+== 4b. 启动闸门竞态确定性证据: 3/3 轮在开闸前取消 ==
+
+== 5. SMT 对照作业（单跑 vs 同核双线程并行） ==
+[PASS] 拓扑输出包含双线程（SMT2）整核统计 — smt2_eligible_whole_core_total=6
+[PASS] NUMA0 节点含 SMT2 整核/空闲计数字段 — {'smt2_eligible_whole_cores': 6, 'smt2_free_whole_cores': 6}
+[PASS] SMT2 整核统计与拓扑枚举一致 — reported=6 enumerated=6
+[PASS] 提交 SMT 对照作业返回 201 — status=201 body={'id': 'dc026def319e', 'kind': 'smt_comparison', 'name': 'e2e-smt', 'duration_seconds': 1.5, 'physical_cores': 1, 'state': 'queued', 'cancel_requested': False, 'numa_node': None, 'allocated_cores': [], 'bound_cpus': [], 'pid': None, 'ops_pe
+[PASS] SMT 对照作业终态 succeeded — state=succeeded reason=None events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 成功后才发布对照成绩（smt_comparison 非空且 published=true） — smt={'core': {'numa_node': 0, 'package_id': 0, 'core_id': 0, 'logical_cpus': [0, 1]}, 'primary_logical_cpu': 0, 'sibling_logical_cpu': 1, 'solo': {'phase': 'solo', 'bound_cpus': [0], 'duration_seconds': 1.5, 'wall_elapsed_seconds': 1.504819, 'cpu_stats': [{'logical_cpu': 0, 'ops_per_second': 22332.902, 
+[PASS] SMT 作业聚合级 ops_per_second 保持为空（成绩在 smt_comparison 内） — ops_per_second=None
+[PASS] 对照独占一颗整核且两条逻辑 CPU 与拓扑兄弟线程一致 — core={'numa_node': 0, 'package_id': 0, 'core_id': 0, 'logical_cpus': [0, 1]} topo=[0, 1]
+[PASS] 被比较/兄弟逻辑 CPU 均在线且在服务亲和掩码内 — primary=0 sibling=1
+[PASS] 单跑段只绑定 primary 一条逻辑 CPU — solo_bound=[0] primary=0
+[PASS] 并行段绑定同核两条逻辑 CPU — parallel_bound=[0, 1]
+[PASS] 单跑段仅含 primary 的逐 CPU 成绩 — stats_cpus=[0]
+[PASS] 并行段含两条逻辑 CPU 的逐 CPU 成绩 — stats_cpus=[0, 1]
+[PASS] 单跑段 cpu0 ops/s 与运算次数均为正 — {'logical_cpu': 0, 'ops_per_second': 22332.902, 'operations': 33500, 'elapsed_seconds': 1.500029}
+[PASS] 并行段 cpu0 ops/s 与运算次数均为正 — {'logical_cpu': 0, 'ops_per_second': 12825.248, 'operations': 19238, 'elapsed_seconds': 1.50001}
+[PASS] 并行段 cpu1 ops/s 与运算次数均为正 — {'logical_cpu': 1, 'ops_per_second': 12730.917, 'operations': 19097, 'elapsed_seconds': 1.500049}
+[PASS] 两段各自填写时长一致（duration_seconds=1.5） — solo=1.5 parallel=1.5
+[PASS] 顶层 solo/parallel ops/s 与逐 CPU 成绩一致 — top=(22332.902,12825.248) per_cpu=(22332.902,12825.248)
+[PASS] 变化百分比 = (并行-单跑)/单跑×100（保留两位） — change=-42.57 expected=-42.57
+[PASS] 作业 bound_cpus 覆盖整核两条兄弟线程 — bound=[0, 1]
+[PASS] 最后一段子进程回收后才释放整核（child_reaped <= cores_released） — reaped=1796168585.25289 released=1796168585.2529566
+[PASS] 事件链包含 smt_core_assigned — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 事件链包含 smt_solo_phase_start — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 事件链包含 smt_solo_phase_finished — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 事件链包含 smt_phase_switch — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 事件链包含 smt_parallel_phase_start — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 事件链包含 smt_parallel_phase_finished — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 事件链包含 smt_comparison_published — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'smt_parallel_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_parallel_phase_finished', 'smt_comparison_published', 'terminal', 'child_reaped', 'cores_released']
+[PASS] 两段各开一次闸门（start_gate_opened 出现两次） — count=2
+[PASS] SMT 对照结束后空闲整核恢复 — free=6 E=6
+  >> primary=cpu0 solo=22332.902 ops/s parallel=12825.248 ops/s change=-42.57% (sibling cpu1 parallel=12730.917 ops/s)
+
+== 6. SMT 换段取消（第二段不启动、不发布成绩、整核回收释放） ==
+[PASS] 提交长时长 SMT 对照作业返回 201 — status=201
+[PASS] 换段窗口内取消被受理（200, cancel_accepted=true） — status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': '211e31fb9cfc', 'kind': 'smt_comparison', 'name': 'smt-switch-cancel', 'duration_seconds': 1.0, 'physical_cores': 
+[PASS] 采样到换段检查点（smt_phase_switch 之后、并行段之前） — last_events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch']
+[PASS] 换段取消作业终态 cancelled — state=cancelled events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'cancel_requested', 'smt_cancel_at_switch', 'child_reaped', 'cores_released', 'terminal']
+[PASS] 单跑段已完成但并行段从未启动 — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'cancel_requested', 'smt_cancel_at_switch', 'child_reaped', 'cores_released', 'terminal']
+[PASS] 事件链含 smt_cancel_at_switch — events=['accepted', 'cores_allocated', 'smt_core_assigned', 'smt_phase_plan', 'smt_solo_phase_start', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'benchmark_exited', 'smt_solo_phase_finished', 'smt_phase_switch', 'cancel_requested', 'smt_cancel_at_switch', 'child_reaped', 'cores_released', 'terminal']
+[PASS] 取消后不发布对照成绩（smt_comparison 为空） — smt=None
+[PASS] 取消后无聚合 ops/s 成绩 — ops=None
+[PASS] 先回收子进程再释放整核 — reaped=1796168586.5771067 released=1796168586.5771825
+[PASS] 换段取消回收后空闲整核恢复为 E=6 — free=6
+[PASS] 换段取消后探针作业提交 201 — status=201
+[PASS] 探针作业 succeeded 且 ops>0（腾出的整核可用） — state=succeeded ops/s=25559.015 cpus=[0, 1]
+[PASS] 系统中无残留 app.bench_worker 子进程 — leftovers=[]
+
+====================================================================
+SELF-TEST SUMMARY: 118 passed, 0 failed, elapsed 17.2s
+report written to evidence/selftest_smt_report.json

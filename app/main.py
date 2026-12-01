@@ -29,7 +29,13 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .manager import JobManager
-from .models import CancelResponse, JobCreate, JobOut, TopologyOut
+from .models import (
+    CancelResponse,
+    JobCreate,
+    JobOut,
+    SmtComparisonCreate,
+    TopologyOut,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,12 +72,20 @@ app = FastAPI(
         "- 启动中可取消；取消受理后即使绑核就绪也不会开跑。\n"
         "- 取消 / 绑核失败后，等待子进程退出并回收才释放核；"
         "资源释放后调度器立即唤醒，其他有足够空核的作业照常启动。\n\n"
+        "**SMT 对照作业（`/smt-comparisons`）**\n"
+        "- 领取一颗含两条在线逻辑 CPU 的可分配整核并全程独占（含换段间隙）。\n"
+        "- 先只在第一条逻辑 CPU 上跑内置基准（单跑段），再让同核两条逻辑 CPU "
+        "并行跑（并行段），两段使用同一填写时长。\n"
+        "- 结果给出被比较逻辑 CPU 在两段各自的 ops/s 及相对单跑的变化百分比；"
+        "首段失败或换段时取消已受理则不启动第二段，任一段失败或取消都不发布对照成绩。\n"
+        "- 没有合格双线程整核时返回 422 并说明原因；合格整核都被占用时排队。\n\n"
         "作业接口同时挂在 `/jobs...` 与 `/api/jobs...` 下，拓扑为 `/topology` 与 `/api/topology`。"
     ),
     lifespan=lifespan,
     docs_url=None,  # custom /docs below serves vendored Swagger UI assets
     openapi_tags=[
         {"name": "jobs", "description": "CPU 基准作业的提交、查询与取消"},
+        {"name": "smt", "description": "SMT 同核兄弟线程对照作业（单跑 vs 双线程并行）"},
         {"name": "system", "description": "健康检查与 CPU/NUMA 拓扑"},
     ],
 )
@@ -99,6 +113,7 @@ async def custom_swagger_ui_html() -> HTMLResponse:
 
 system_router = APIRouter(tags=["system"])
 jobs_router = APIRouter(tags=["jobs"])
+smt_router = APIRouter(tags=["smt"])
 
 
 @system_router.get("/health", summary="健康检查")
@@ -192,11 +207,77 @@ async def cancel_job(job_id: str) -> CancelResponse:
     )
 
 
+@smt_router.post(
+    "/smt-comparisons",
+    response_model=JobOut,
+    status_code=201,
+    summary="提交 SMT 对照作业：同核第二条硬件线程并行时，第一条吞吐变化多少",
+)
+async def create_smt_comparison(payload: SmtComparisonCreate,
+                                request: Request) -> JobOut:
+    """两阶段、全程独占一颗含两条在线逻辑 CPU 的可分配整核：
+
+    1. **单跑段**：只在整核的第一条逻辑 CPU（primary）上跑内置基准；
+    2. **并行段**：primary 与同核兄弟线程（sibling）同时跑同一基准。
+
+    两段都使用请求中填写的 ``duration_seconds``。结果给出 primary 在两段
+    各自的 ops/s 及相对单跑的变化百分比。首段失败、或换段时取消已受理，
+    则第二段不再启动；任一段失败或取消都不会发布对照成绩。没有合格整核时
+    返回 422 并说明原因；合格整核都被占用时作业排队等待。
+    """
+    try:
+        job = manager.create_smt_job(
+            duration_seconds=payload.duration_seconds,
+            name=payload.name,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    logger.info(
+        "accepted smt-comparison job=%s duration=%s client=%s",
+        job.id, payload.duration_seconds,
+        request.client.host if request.client else "?",
+    )
+    return manager.to_out(job)
+
+
+@smt_router.get(
+    "/smt-comparisons",
+    response_model=list[JobOut],
+    summary="列出全部 SMT 对照作业（最新在前）",
+)
+async def list_smt_comparisons() -> list[JobOut]:
+    return [
+        manager.to_out(j)
+        for j in manager.list_jobs()
+        if j.kind == "smt_comparison"
+    ]
+
+
+@smt_router.get(
+    "/smt-comparisons/{job_id}",
+    response_model=JobOut,
+    summary="查询 SMT 对照作业：被比较逻辑 CPU、两段 ops/s 与变化百分比",
+)
+async def get_smt_comparison(job_id: str) -> JobOut:
+    try:
+        job = manager.get(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"作业不存在: {job_id}") from exc
+    if job.kind != "smt_comparison":
+        raise HTTPException(
+            status_code=404,
+            detail=f"作业 {job_id} 不是 SMT 对照作业（kind={job.kind}）",
+        )
+    return manager.to_out(job, include_events=True)
+
+
 # Mount the same routers under both the canonical prefix and /api.
 app.include_router(system_router)
 app.include_router(system_router, prefix="/api")
 app.include_router(jobs_router)
 app.include_router(jobs_router, prefix="/api")
+app.include_router(smt_router)
+app.include_router(smt_router, prefix="/api")
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -229,7 +310,12 @@ pre{{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow-x:
   -d '{{"duration_seconds": 3, "physical_cores": 2, "name": "demo"}}'
 
 curl -s http://localhost:8000/api/jobs/&lt;job_id&gt;
-curl -s -X POST http://localhost:8000/api/jobs/&lt;job_id&gt;/cancel</pre>
+curl -s -X POST http://localhost:8000/api/jobs/&lt;job_id&gt;/cancel
+
+# SMT 对照：单跑 vs 同核双线程并行，返回两段 ops/s 与变化百分比
+curl -s -X POST http://localhost:8000/api/smt-comparisons \\
+  -H 'Content-Type: application/json' \\
+  -d '{{"duration_seconds": 3}}'</pre>
 </div>
 <p>状态机：<code>queued → starting → running → succeeded</code>，
 异常路径为 <code>failed</code> / <code>cancelled</code>。</p>

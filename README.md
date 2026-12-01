@@ -19,8 +19,15 @@
 | 启动中可取消；取消受理后即使绑核就绪也不再派发 | 取消标志/事件 + 开闸前检查点与可配置启动延迟 | 75/75 e2e，3/3 `cancel_before_gate` |
 | 取消/绑核失败后等子进程退出并回收才腾核 | `_reap_and_release`：SIGTERM→SIGKILL 进程组 → `proc.wait()` 回收 → `allocator.release` | 事件时间戳 `child_reaped ≤ cores_released` |
 | 有足够空核的其他作业照常启动 | 调度扫描队列时派发所有当前可容纳的作业，队头不阻塞；释放即唤醒 | 超售排队用例 Q2 采样到 `queued` 后启动 |
+| **SMT 对照作业：领取含两条在线逻辑 CPU 的可分配整核** | `topology.py` `smt2_eligible` / `allocate_smt2_core`，`manager.py` `_dispatch_smt` | 单测 9 项 + e2e 完整对照/排队用例 |
+| **先单跑一条逻辑 CPU、再两条并行，两段同一填写时长** | `manager.py` `_execute_smt`：solo 段绑 `[primary]`、parallel 段绑 `[primary, sibling]`，各起一个绑核+闸门 worker | e2e 事件链两段 `start_gate_opened` 各一次 |
+| **单跑与换段期间也独占整核，其他有空核的作业照常派发** | 整核租约覆盖两段及换段间隙，仅在最后一个子进程回收后释放；SMT 作业与普通作业共用同一队列/分配器 | 6 个 SMT 作业占满 + 第 7 个排队；普通小作业不被队头阻塞 |
+| **结果列出被比较逻辑 CPU、两段 ops/s 与相对单跑变化百分比** | `SmtComparisonResult`（逐 CPU 统计 + `change_percent`），`GET /smt-comparisons/{id}` | 实测 cpu0：23071→12906 ops/s，**-44.06%** |
+| **首段失败或换段时取消已受理则不启动第二段；任一段失败/取消不发布成绩** | `_run_smt_phase` 失败/取消即终止；`_smt_switch_cancelled` 换段检查点；成绩仅在两段都成功后 `_publish_smt_result` | 换段取消 e2e：并行段未启动、`smt_comparison=null` |
+| **子进程退出并回收后才归还整核** | 复用 `_reap_and_release`：SIGTERM→SIGKILL→`proc.wait()`→`release` | 事件 `child_reaped ≤ cores_released`，无残留 worker |
+| **没有合格整核说明原因；合格整核全占用则排队** | `smt2_capacity_report`（区分掩码分裂/SMT 关闭）；提交即 422 vs 容量够但忙→`queued` | 分裂掩码服务实测 422 中文原因 |
 | Docker Compose 启动，从 /docs 试跑 | `Dockerfile` + `docker-compose.yml`；`/docs` 与 Swagger 资源已 vendored，离线可用 | YAML/路由/原生等价运行验证（本沙箱无 Docker，见 §8） |
-| 交付前核对、自测并发分核与启动中取消、写明结果与未完成项 | `scripts/selftest.py`、`tests/`、`evidence/`、本文件 §7 | 单测 12/12；e2e 75/75 + 62/62 + 48/48 + 掩码边界 |
+| 交付前核对、自测并发分核与启动中取消、写明结果与未完成项 | `scripts/selftest.py`、`tests/`、`evidence/`、本文件 §7 | 单测 21/21；e2e 118/118（含 SMT 完整对照与换段取消） |
 
 ---
 
@@ -86,6 +93,103 @@ curl -s http://localhost:8000/api/topology
 # 5) 列出全部作业
 curl -s http://localhost:8000/api/jobs
 ```
+
+### 3.1 SMT 对照作业（同核兄弟线程干扰测量）
+
+Swagger UI 中打开 `POST /smt-comparisons`（`smt` 标签）→ Try it out，示例体：
+
+```json
+{ "duration_seconds": 3, "name": "smt-check" }
+```
+
+curl 等价流程（接口同时挂在 `/smt-comparisons...` 与 `/api/smt-comparisons...`）：
+
+```bash
+# 1) 提交：两段（单跑 / 双线程并行）都跑 duration_seconds 秒
+curl -s -X POST http://localhost:8000/api/smt-comparisons \
+  -H 'Content-Type: application/json' \
+  -d '{"duration_seconds": 3}'
+
+# 2) 查询：被比较逻辑 CPU、两段各自 ops/s、相对单跑变化百分比、完整事件链
+curl -s http://localhost:8000/api/smt-comparisons/<job_id>
+
+# 3) 取消（排队 / 启动中 / 单跑段运行中 / 换段等待中均可，复用作业取消接口）
+curl -s -X POST http://localhost:8000/api/jobs/<job_id>/cancel
+
+# 4) 列出全部 SMT 对照作业（最新在前）
+curl -s http://localhost:8000/api/smt-comparisons
+```
+
+一次成功对照的关键响应（本机实测，时长 1.5 s，受沙箱 2-CPU 配额节流，
+绝对值不外推；结构与字段以 OpenAPI 为准）：
+
+```json
+{
+  "id": "2eda1eb9cce8",
+  "kind": "smt_comparison",
+  "state": "succeeded",
+  "duration_seconds": 1.5,
+  "physical_cores": 1,
+  "allocated_cores": [
+    {"numa_node": 0, "package_id": 0, "core_id": 0, "logical_cpus": [0, 1]}
+  ],
+  "bound_cpus": [0, 1],
+  "ops_per_second": null,
+  "smt_comparison": {
+    "core": {"numa_node": 0, "package_id": 0, "core_id": 0,
+             "logical_cpus": [0, 1]},
+    "primary_logical_cpu": 0,
+    "sibling_logical_cpu": 1,
+    "solo": {
+      "phase": "solo",
+      "bound_cpus": [0],
+      "duration_seconds": 1.5,
+      "wall_elapsed_seconds": 1.504526,
+      "cpu_stats": [
+        {"logical_cpu": 0, "ops_per_second": 23071.21,
+         "operations": 34607, "elapsed_seconds": 1.500008}
+      ]
+    },
+    "parallel": {
+      "phase": "parallel",
+      "bound_cpus": [0, 1],
+      "duration_seconds": 1.5,
+      "wall_elapsed_seconds": 1.505,
+      "cpu_stats": [
+        {"logical_cpu": 0, "ops_per_second": 12905.91,
+         "operations": 19360, "elapsed_seconds": 1.500088},
+        {"logical_cpu": 1, "ops_per_second": 12576.487,
+         "operations": 18866, "elapsed_seconds": 1.500101}
+      ]
+    },
+    "solo_ops_per_second": 23071.21,
+    "parallel_ops_per_second": 12905.91,
+    "change_percent": -44.06,
+    "published": true
+  }
+}
+```
+
+语义与规则：
+
+- **合格整核**：含且仅含两条在线逻辑 CPU、且两条都在服务进程亲和掩码内的
+  物理核（SMT2 整核）。`GET /topology` 的每个节点给出
+  `smt2_eligible_whole_cores` / `smt2_free_whole_cores`，顶层给出
+  `smt2_eligible_whole_core_total`。
+- **没有合格整核**：提交立即返回 `422` 并区分原因——亲和掩码分裂兄弟线程
+  （所有整核不可分配），或可分配整核都只有一条在线线程（SMT 关闭）。
+- **合格整核全部被占用**：作业保持 `queued` 排队，与普通作业同队列；
+  其他有足够空核的作业（含普通整核作业）照常派发，队头不阻塞。
+- **独占范围**：从派发到两段全部结束（含换段间隙）整核租约不释放；
+  单跑段 worker 只绑 primary，并行段 worker 绑两条兄弟线程，两个 worker
+  都走与普通作业相同的「绑核回读校验 → GO 闸门」协议。
+- **不发布成绩的情形**：单跑段失败/取消、换段检查点受理取消（第二段不再
+  启动）、并行段失败/取消——终态为 `failed`/`cancelled`，
+  `smt_comparison` 为 `null`，且只有在最后一个子进程退出并回收后才归还整核。
+- 逐 CPU 的 ops/s 定义为该 CPU 在该段的 `operations / 该 CPU 实测墙钟秒数`；
+  `change_percent = (并行段 primary ops/s − 单跑段 primary ops/s) / 单跑段 × 100`，
+  保留两位小数，负值表示吞吐下降。SMT 作业的聚合级 `ops_per_second` 刻意留空，
+  所有成绩放在 `smt_comparison` 中。
 
 一次成功作业的关键响应（本机实测，详见 `evidence/demo_transcript.txt`）：
 
@@ -197,6 +301,46 @@ cancelled         failed / cancelled  cancelled
 带毫秒时间戳的 `events` 事件链，便于审计每一步（含 `child_reaped`、
 `cores_released` 的先后）。
 
+### 4.6 SMT 对照作业的两阶段生命周期（`manager._execute_smt`）
+
+SMT 对照作业与普通作业共用同一个队列、分配器与回收协议，差异只在领取的
+租约必须是一颗 **SMT2 整核**（恰好两条在线逻辑 CPU），且 runner 顺序执行
+两段跑分：
+
+```
+queued ──allocate_smt2_core──▶ starting
+   │  ┌── 段1 solo：worker 仅绑 [primary]，跑 D 秒
+   ├──▶ running ──段1结束/失败/取消
+   │            │
+   │      换段检查点 smt_phase_switch（含 SMT_SWITCH_DELAY_MS 可配置窗口）
+   │            │ 取消已受理 → 段2不启动 → cancelled，不发布成绩
+   │  ┌── 段2 parallel：worker 绑 [primary, sibling]，再跑 D 秒
+   ├──▶ running ──段2结束/失败/取消
+   │
+   └── 两段都成功且无取消 → _publish_smt_result → succeeded（此时才有成绩）
+```
+
+关键不变量：
+
+- **整核只在最后回收**：两个阶段（含换段间隙）持有的是同一份
+  `CoreLease`；每段的 worker 退出后由该段逻辑确认结果，但租约直到
+  `_run_job` 的 `finally → _reap_and_release` 才归还，因此换段期间其他作业
+  不可能拿到这颗核的任一条线程。
+- **取消检查点有三个**：每段开闸前（`_startup_gate_cancelled`）、
+  段运行中（`_wait_exit_or_cancel`）、两段之间
+  （`_smt_switch_cancelled`）。换段点取消只记录 `smt_cancel_at_switch`，
+  不再 spawn 第二段 worker。
+- **成绩发布是单点事务**：`smt_comparison` 只在两段都返回有效结果且无
+  worker 警告、无取消时由 `_publish_smt_result` 一次性写入；此前任何失败/
+  取消路径都让该字段保持 `null`。逐 CPU 结果缺失也会落 `failed` 而不是
+  给出残缺成绩。
+- **事件链可审计**：`smt_core_assigned → smt_phase_plan →
+  smt_solo_phase_start → … → smt_solo_phase_finished → smt_phase_switch →
+  smt_parallel_phase_start → … → smt_parallel_phase_finished →
+  smt_comparison_published → terminal → child_reaped → cores_released`，
+  每段内部仍是完整的 `child_spawning → affinity_bound →
+  start_gate_opened → benchmark_running → benchmark_exited` 链。
+
 ---
 
 ## 5. HTTP API 概览
@@ -211,12 +355,17 @@ cancelled         failed / cancelled  cancelled
 | `POST /jobs`、`POST /api/jobs` | 提交作业，body：`duration_seconds`、`physical_cores`（+ 可选 `name`） |
 | `GET /jobs`、`GET /api/jobs` | 作业列表（最新在前，摘要不含事件） |
 | `GET /jobs/{id}`、`GET /api/jobs/{id}` | 作业详情（含 `events`、绑定 CPU、ops/s、原因）；未知 id → 404 |
-| `POST /jobs/{id}/cancel`、`POST /api/jobs/{id}/cancel` | 取消，返回 `{cancel_accepted, message, job}`；未知 id → 404 |
+| `POST /jobs/{id}/cancel`、`POST /api/jobs/{id}/cancel` | 取消，返回 `{cancel_accepted, message, job}`；未知 id → 404（SMT 对照作业也用此接口取消） |
+| `POST /smt-comparisons`、`POST /api/smt-comparisons` | 提交 SMT 对照作业，body：`duration_seconds`（两段共用）+ 可选 `name`；无合格 SMT2 整核 → 422 原因，全占用 → 201 后排队 |
+| `GET /smt-comparisons`、`GET /api/smt-comparisons` | 列出全部 SMT 对照作业（最新在前，仅 `kind=smt_comparison`） |
+| `GET /smt-comparisons/{id}`、`GET /api/smt-comparisons/{id}` | SMT 对照详情（含 `smt_comparison` 两段成绩与事件链）；未知 id 或普通作业 id → 404 |
 
-作业对象关键字段：`state`、`cancel_requested`、`numa_node`、
-`allocated_cores[]`（含每个核的 `logical_cpus`）、`bound_cpus[]`、`pid`、
-`ops_per_second`、`total_operations`、`elapsed_seconds`、
-`failure_reason`、`created_at/started_at/finished_at`、`events[]`。
+作业对象关键字段：`kind`（`benchmark` / `smt_comparison`）、`state`、
+`cancel_requested`、`numa_node`、`allocated_cores[]`（含每个核的
+`logical_cpus`）、`bound_cpus[]`、`pid`、`ops_per_second`、
+`total_operations`、`elapsed_seconds`、`smt_comparison`（SMT 对照两段成绩，
+未发布为 `null`）、`failure_reason`、
+`created_at/started_at/finished_at`、`events[]`。
 
 ---
 
@@ -243,6 +392,7 @@ cancelled         failed / cancelled  cancelled
 | `BENCH_MIN_PHYSICAL_CORES` / `BENCH_MAX_PHYSICAL_CORES` | 1 / 256 | 核数校验范围 |
 | `JOB_MAX_RECORDS` | 1000 | 内存作业记录上限（超限提交 → 429） |
 | `JOB_STARTUP_GATE_DELAY_MS` | 0 | 绑核后、开闸前的延迟（自测竞态用；生产保持 0） |
+| `SMT_SWITCH_DELAY_MS` | 0 | SMT 对照作业单跑段结束后、并行段启动前的换段等待（自测「换段取消」用，生产保持 0） |
 | `JOB_CANCEL_GRACE_SECONDS` | 5 | SIGTERM 后等待回收的宽限，超时 SIGKILL |
 
 ---
@@ -260,15 +410,17 @@ Linux 7.0.0-31-generic，Python 3.11.2，依赖锁定
 ### 7.1 自动化测试
 
 ```bash
-# 单元 / 调度规则测试（12 个，含合成 sysfs 多 NUMA、掩码资格、分配器、
-# 进程级开闸前取消、运行中取消回归）
+# 单元 / 调度规则测试（21 个：原 12 个 + SMT 对照 9 个，含合成 sysfs、
+# 掩码资格、SMT2 分配器、完整两阶段、换段取消、单跑段取消回归）
 .venv/bin/python -m unittest discover -s tests -v
 
 # 端到端自测（stdlib urllib，对任意已运行的服务）
+# --require-smt-switch 要求服务端设置 SMT_SWITCH_DELAY_MS>0 并执行换段取消用例
 .venv/bin/python scripts/selftest.py --base-url http://127.0.0.1:8000 \
-    --cancel-iterations 3 --report evidence/selftest_final_report.json
+    --cancel-iterations 3 --require-smt-switch \
+    --report evidence/selftest_smt_report.json
 
-# 一键原生验证（建 venv、装依赖、起 8010 带 250ms 闸门延迟、跑 e2e）
+# 一键原生验证（建 venv、装依赖、起 8010 带 250ms 闸门延迟 + 400ms 换段延迟、跑 e2e）
 bash scripts/run_native_selftest.sh
 ```
 
@@ -350,6 +502,58 @@ bash scripts/run_native_selftest.sh
   `Dockerfile` 基于 `python:3.11-slim-bookworm`，先装依赖再拷 `app/`
   （含 vendored 静态资源），CMD 与本机验证所用 uvicorn 命令一致。
 
+### 7.8 SMT 对照实测（本次新增，最终轮）
+
+测试机与配额同 §7 开头（6 物理核 / 12 逻辑 CPU，兄弟对 `[0,1]…[10,11]`，
+cgroup `cpu.max=200000/100000`）。原生 uvicorn 服务（端口 8020，
+`JOB_STARTUP_GATE_DELAY_MS=250`、`SMT_SWITCH_DELAY_MS=400`）上
+`scripts/selftest.py --require-smt-switch` 全量 **118/118 PASS，
+退出码 0，耗时 17.1 s**，报告见 `evidence/selftest_smt_report.json`；
+新增单测 `tests/test_smt_comparison.py` **9/9 PASS**，全量单测 **21/21 PASS**。
+
+**(a) 完整对照（两段各 1.5 s，独占 core0 = 逻辑 CPU [0,1]）**
+
+| 段 | 绑定逻辑 CPU | cpu0 ops/s | cpu1 ops/s | 段墙钟 |
+|---|---|---|---|---|
+| solo（单跑） | `[0]` | **23071.210**（34607 ops / 1.500008 s） | — | 1.504526 s |
+| parallel（并行） | `[0,1]` | **12905.910**（19360 ops / 1.500088 s） | 12576.487 | 1.505 s |
+
+- 被比较线程 cpu0 相对单跑的变化：**`change_percent = -44.06%`**
+  （另一轮 2s 量级复测为 -44.77% / -43.89%，方向稳定）。
+- 注意沙箱整机只有约 2 个 CPU 的 cgroup 配额：并行段两条线程同时满载时
+  触发配额节流，因此该降幅**同时包含 SMT 共享资源与 cgroup 节流两部分**，
+  不能外推为裸机 SMT 衰减；在无配额压测机上用同一接口复测即可得到纯 SMT 数据。
+- 事件链审计：两段各一次 `start_gate_opened`，
+  `smt_comparison_published` 之后才 `terminal`，且
+  `child_reaped(ts) ≤ cores_released(ts)`；结束后拓扑空闲整核恢复 6。
+
+**(b) 换段取消（`SMT_SWITCH_DELAY_MS=400` 确定性窗口，时长 1.0 s）**
+
+- 客户端在 `smt_phase_switch` 之后、`smt_parallel_phase_start` 之前采样到
+  检查点并调用取消，接口返回 `cancel_accepted=true`。
+- 终态 `cancelled`，事件链
+  `… smt_solo_phase_finished → smt_phase_switch → cancel_requested →
+  smt_cancel_at_switch → child_reaped → cores_released → terminal`；
+  全程只有一次 `start_gate_opened`（并行段 worker 从未 spawn），
+  `smt_comparison=null`（不发布成绩），聚合 `ops_per_second=null`。
+- 回收后空闲整核恢复 6，紧随的 1 核探针作业在 `[0,1]` 上 succeeded
+  （25222.106 ops/s），`pgrep -f app.bench_worker` 无残留。
+
+**(c) 排队 / 不阻塞 / 拒绝派工（HTTP 场景实测）**
+
+- 连续提交 6 个 SMT 作业（各需 1 个 SMT2 整核，2 s）占满全部 6 核后，
+  第 7 个 SMT 作业采样保持 `queued`、无租约；待持有者释放后自动派发并
+  succeeded（change_percent -44.46%），结束后空闲恢复 6。
+- 普通 6 核作业占满期间同时排队的 1 核普通作业与 SMT 作业，在释放后
+  **都**正常 succeeded——SMT 队头不阻塞更小的普通作业。
+- `taskset -c 0,2,4,6,8,10`（每核只放行一条兄弟线程）另起服务：
+  `smt2_eligible_whole_core_total=0`，`POST /smt-comparisons` 直接
+  **422**，原因明确为「亲和掩码没有覆盖任何物理核的全部在线兄弟线程…
+  各 NUMA 节点可分配整核数 {0: 0}，双线程整核数 {}」，未生成任何子进程。
+- 接口边界：未知 SMT id → 404；普通作业 id 查 SMT 详情 → 404（注明
+  `kind=benchmark`）；时长 0 → 422；`seconds`/`label` 别名可用；
+  SMT 作业复用 `POST /jobs/{id}/cancel`，排队/启动中/运行中/换段取消均正确落终态。
+
 ---
 
 ## 8. 未完成项 / 限制
@@ -373,7 +577,15 @@ bash scripts/run_native_selftest.sh
 6. `/redoc` 仍引用 CDN（`/docs` 已完全本地化）；如需要可按同样方式 vendor
    redoc 资源。
 7. ops/s 是内置混合基准的相对指标，且本次实测受沙箱 2 核 cgroup 配额节流，
-   报告中的绝对值不能外推为压测机裸跑成绩。
+   报告中的绝对值不能外推为压测机裸跑成绩。SMT 对照的 -44% 变化同样受配额
+   影响（并行段两条线程同时争用 2-CPU 配额），在无 cgroup 配额的压测机上
+   复测才能得到纯 SMT 兄弟线程干扰值。
+8. SMT 对照作业当前固定选取整核中编号最小的两条在线逻辑 CPU 作为
+   primary/sibling（确定性、可复现），不支持自选 primary；每核线程数 > 2
+   的平台（如 SMT4/POWER）上这类核不会被选为对照核（资格判定要求恰好两条
+   在线逻辑 CPU），如需支持可再扩展多线程段模型。
+9. SMT 对照只做「单跑 vs 双线程并行」两段式测量，未提供多轮重复采样、
+   统计置信区间或预热段；需要更严谨的对比可在客户端多次提交后自行聚合。
 
 ---
 
@@ -389,21 +601,22 @@ bash scripts/run_native_selftest.sh
 ├── README.md                  # 本文件（含交付报告）
 ├── app/
 │   ├── __init__.py
-│   ├── main.py                # FastAPI 路由、lifespan、本地 /docs、静态资源
-│   ├── config.py              # 环境变量配置
-│   ├── models.py              # Pydantic 请求/响应模型（含字段别名）
-│   ├── topology.py            # sysfs 拓扑发现、整核资格、CoreAllocator/Lease
-│   ├── manager.py             # 作业状态机、调度扫描、启动闸门、取消/回收/腾核
+│   ├── main.py                # FastAPI 路由、lifespan、本地 /docs、SMT 路由
+│   ├── config.py              # 环境变量配置（含 SMT_SWITCH_DELAY_MS）
+│   ├── models.py              # Pydantic 模型（含 SmtComparison* 与 kind 字段）
+│   ├── topology.py            # sysfs 拓扑、整核/SMT2 资格、CoreAllocator/Lease
+│   ├── manager.py             # 作业状态机、调度扫描、闸门、SMT 两阶段 runner、取消/回收
 │   ├── benchmark.py           # 内置混合 CPU  workload（每逻辑 CPU 进程）
 │   ├── bench_worker.py        # 基准子进程入口（GO 闸门 + 聚合结果）
 │   └── static/swagger/        # vendored Swagger UI 5.20.1（离线 /docs）
 ├── scripts/
-│   ├── selftest.py            # stdlib 端到端自测（并发分核/排队/拒绝/取消竞态）
+│   ├── selftest.py            # 端到端自测（分核/排队/拒绝/取消竞态/SMT 对照/换段取消）
 │   └── run_native_selftest.sh # 无 Docker 时的一键原生验证
 ├── tests/
 │   ├── fake_sysfs.py          # 合成 sysfs 树构造器
 │   ├── test_topology.py       # 解析/资格/多 NUMA/分配器单测
-│   └── test_scheduler_rules.py# 队列取消、超额拒绝、开闸前/运行中取消回归
+│   ├── test_scheduler_rules.py# 队列取消、超额拒绝、开闸前/运行中取消回归
+│   └── test_smt_comparison.py # SMT2 资格/分配、完整两阶段、排队、换段/段内取消
 └── evidence/                   # 实测日志、JSON 报告、API 演示实录
 ```
 

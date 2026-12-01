@@ -41,10 +41,18 @@ class Settings:
     output_drain_timeout_seconds: float = 10.0
     # Poll interval for the scheduler wake fallback (seconds).
     scheduler_tick_seconds: float = 0.25
+    # Extra wait between the solo phase and the sibling phase of an SMT
+    # comparison job.  Default 0 in production; the self-test sets e.g. 250 ms
+    # to make the "cancel accepted at the phase switch" race deterministic.
+    smt_switch_delay_ms: int = 0
 
     @property
     def startup_gate_delay_seconds(self) -> float:
         return max(0.0, self.startup_gate_delay_ms) / 1000.0
+
+    @property
+    def smt_switch_delay_seconds(self) -> float:
+        return max(0.0, self.smt_switch_delay_ms) / 1000.0
 
 
 settings = Settings(
@@ -55,4 +63,5 @@ settings = Settings(
     max_jobs=_env_int("JOB_MAX_RECORDS", 1000),
     startup_gate_delay_ms=_env_int("JOB_STARTUP_GATE_DELAY_MS", 0),
     cancel_grace_seconds=_env_float("JOB_CANCEL_GRACE_SECONDS", 5.0),
+    smt_switch_delay_ms=_env_int("SMT_SWITCH_DELAY_MS", 0),
 )

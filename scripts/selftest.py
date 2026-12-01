@@ -21,6 +21,14 @@ Checks:
      server for a deterministic gate race) ends the job as cancelled, all
      cores are released, no benchmark worker remains, and a probe job can
      immediately use the freed core.
+  5. SMT comparison: one eligible 2-thread whole core is held for both
+     phases; the solo phase binds only the primary logical CPU, the parallel
+     phase binds both siblings; per-CPU ops/s and the change percentage are
+     published only after both phases succeed.
+  6. SMT phase-switch cancel (requires SMT_SWITCH_DELAY_MS>0, enabled with
+     --require-smt-switch): the cancel is accepted between the two phases,
+     phase two never starts, no comparison is published, the child is reaped
+     and the whole core is released before a probe job reuses it.
 """
 
 from __future__ import annotations
@@ -148,9 +156,11 @@ def check_api_surface(client: Client, rep: Report) -> None:
     paths = set(spec.get("paths", {}).keys()) if isinstance(spec, dict) else set()
     required = {"/jobs", "/jobs/{job_id}", "/jobs/{job_id}/cancel",
                 "/api/jobs", "/api/jobs/{job_id}", "/api/jobs/{job_id}/cancel",
-                "/api/topology", "/health"}
+                "/api/topology", "/health",
+                "/smt-comparisons", "/smt-comparisons/{job_id}",
+                "/api/smt-comparisons", "/api/smt-comparisons/{job_id}"}
     missing = required - paths
-    rep.check("OpenAPI 包含提交/查询/取消/拓扑路由（含 /api 别名）",
+    rep.check("OpenAPI 包含提交/查询/取消/拓扑/SMT 对照路由（含 /api 别名）",
               status == 200 and not missing,
               f"status={status}, missing={sorted(missing)}")
     status, body = client.request("GET", "/health", timeout=5)
@@ -348,6 +358,209 @@ def test_rejection(client: Client, E: int, rep: Report) -> None:
     print(f"  >> failure_reason: {reason[:260]}")
 
 
+def test_smt_comparison(client: Client, topo: dict, core_map, affinity,
+                        online, rep: Report) -> dict | None:
+    print("\n== 5. SMT 对照作业（单跑 vs 同核双线程并行） ==")
+    smt2_total = topo.get("smt2_eligible_whole_core_total")
+    rep.check("拓扑输出包含双线程（SMT2）整核统计",
+              isinstance(smt2_total, int),
+              f"smt2_eligible_whole_core_total={smt2_total}")
+    smt2_cores: list[dict] = []
+    for node in topo["nodes"]:
+        rep.check(
+            f"NUMA{node['numa_node']} 节点含 SMT2 整核/空闲计数字段",
+            "smt2_eligible_whole_cores" in node and "smt2_free_whole_cores" in node,
+            str({k: v for k, v in node.items() if k.startswith("smt2")}),
+        )
+        for core in node["cores"]:
+            if len(core["logical_cpus"]) == 2:
+                smt2_cores.append(core)
+    if not smt2_cores:
+        rep.check("存在至少 1 个双线程可分配整核（否则跳过 SMT 对照实测）",
+                  False, f"smt2_total={smt2_total}")
+        return None
+    rep.check("SMT2 整核统计与拓扑枚举一致", smt2_total == len(smt2_cores),
+              f"reported={smt2_total} enumerated={len(smt2_cores)}")
+
+    st, job = client.request("POST", "/smt-comparisons",
+                             {"duration_seconds": 1.5, "name": "e2e-smt"})
+    rep.check("提交 SMT 对照作业返回 201", st == 201 and job.get("kind") == "smt_comparison",
+              f"status={st} body={str(job)[:240]}")
+    jid = job["id"]
+    done = client.wait_terminal(jid, timeout=120)
+    events = event_order(done)
+    rep.check("SMT 对照作业终态 succeeded", done["state"] == "succeeded",
+              f"state={done['state']} reason={done.get('failure_reason')} events={events}")
+    rep.check("成功后才发布对照成绩（smt_comparison 非空且 published=true）",
+              bool(done.get("smt_comparison"))
+              and done["smt_comparison"].get("published") is True,
+              f"smt={str(done.get('smt_comparison'))[:300]}")
+    rep.check("SMT 作业聚合级 ops_per_second 保持为空（成绩在 smt_comparison 内）",
+              done.get("ops_per_second") is None,
+              f"ops_per_second={done.get('ops_per_second')}")
+
+    comp = done.get("smt_comparison") or {}
+    core = comp.get("core") or {}
+    primary = comp.get("primary_logical_cpu")
+    sibling = comp.get("sibling_logical_cpu")
+    key = (core.get("numa_node"), core.get("package_id"), core.get("core_id"))
+    siblings = core_map.get(key)
+    rep.check("对照独占一颗整核且两条逻辑 CPU 与拓扑兄弟线程一致",
+              siblings is not None and {primary, sibling} == siblings
+              and len(siblings) == 2,
+              f"core={core} topo={sorted(siblings) if siblings else None}")
+    rep.check("被比较/兄弟逻辑 CPU 均在线且在服务亲和掩码内",
+              {primary, sibling} <= online and {primary, sibling} <= affinity,
+              f"primary={primary} sibling={sibling}")
+
+    solo, parallel = comp.get("solo") or {}, comp.get("parallel") or {}
+    rep.check("单跑段只绑定 primary 一条逻辑 CPU",
+              solo.get("bound_cpus") == [primary],
+              f"solo_bound={solo.get('bound_cpus')} primary={primary}")
+    rep.check("并行段绑定同核两条逻辑 CPU",
+              sorted(parallel.get("bound_cpus") or []) == sorted([primary, sibling]),
+              f"parallel_bound={parallel.get('bound_cpus')}")
+    solo_stats = {s["logical_cpu"]: s for s in solo.get("cpu_stats", [])}
+    par_stats = {s["logical_cpu"]: s for s in parallel.get("cpu_stats", [])}
+    rep.check("单跑段仅含 primary 的逐 CPU 成绩",
+              set(solo_stats) == {primary}, f"stats_cpus={list(solo_stats)}")
+    rep.check("并行段含两条逻辑 CPU 的逐 CPU 成绩",
+              set(par_stats) == {primary, sibling}, f"stats_cpus={list(par_stats)}")
+    for label, stats, cpus in (
+        ("单跑段", solo_stats, {primary}),
+        ("并行段", par_stats, {primary, sibling}),
+    ):
+        for cpu in cpus:
+            stat = stats.get(cpu) or {}
+            rep.check(f"{label} cpu{cpu} ops/s 与运算次数均为正",
+                      stat.get("ops_per_second", 0) > 0 and stat.get("operations", 0) > 0,
+                      str(stat))
+    rep.check("两段各自填写时长一致（duration_seconds=1.5）",
+              solo.get("duration_seconds") == 1.5
+              and parallel.get("duration_seconds") == 1.5,
+              f"solo={solo.get('duration_seconds')} parallel={parallel.get('duration_seconds')}")
+
+    solo_ops = comp.get("solo_ops_per_second")
+    par_ops = comp.get("parallel_ops_per_second")
+    change = comp.get("change_percent")
+    expected_change = round((par_ops - solo_ops) / solo_ops * 100.0, 2)
+    rep.check("顶层 solo/parallel ops/s 与逐 CPU 成绩一致",
+              abs(solo_stats[primary]["ops_per_second"] - solo_ops) < 1e-6
+              and abs(par_stats[primary]["ops_per_second"] - par_ops) < 1e-6,
+              f"top=({solo_ops},{par_ops}) per_cpu=("
+              f"{solo_stats[primary]['ops_per_second']},{par_stats[primary]['ops_per_second']})")
+    rep.check("变化百分比 = (并行-单跑)/单跑×100（保留两位）",
+              change == expected_change,
+              f"change={change} expected={expected_change}")
+
+    # Whole-core exclusivity: the job's lease covers both sibling threads and
+    # the core is only released after the last child process is reaped.
+    rep.check("作业 bound_cpus 覆盖整核两条兄弟线程",
+              sorted(done.get("bound_cpus") or []) == sorted([primary, sibling]),
+              f"bound={done.get('bound_cpus')}")
+    ts_reap = max((e["ts"] for e in done["events"] if e["event"] == "child_reaped"),
+                  default=None)
+    ts_release = event_ts(done, "cores_released")
+    rep.check("最后一段子进程回收后才释放整核（child_reaped <= cores_released）",
+              ts_reap is not None and ts_release is not None
+              and ts_reap <= ts_release + 1e-6,
+              f"reaped={ts_reap} released={ts_release}")
+    for required in ("smt_core_assigned", "smt_solo_phase_start",
+                     "smt_solo_phase_finished", "smt_phase_switch",
+                     "smt_parallel_phase_start", "smt_parallel_phase_finished",
+                     "smt_comparison_published"):
+        rep.check(f"事件链包含 {required}", required in events, f"events={events}")
+    rep.check("两段各开一次闸门（start_gate_opened 出现两次）",
+              events.count("start_gate_opened") == 2,
+              f"count={events.count('start_gate_opened')}")
+
+    st, topo_after = client.request("GET", "/api/topology")
+    free_total = sum(n["free_whole_cores"] for n in topo_after["nodes"])
+    E = max(n["eligible_whole_cores"] for n in topo_after["nodes"])
+    rep.check("SMT 对照结束后空闲整核恢复", free_total == E,
+              f"free={free_total} E={E}")
+    print(f"  >> primary=cpu{primary} solo={solo_ops} ops/s "
+          f"parallel={par_ops} ops/s change={change}% "
+          f"(sibling cpu{sibling} parallel={par_stats[sibling]['ops_per_second']} ops/s)")
+    return {"id": jid, "comparison": comp}
+
+
+def test_smt_switch_cancel(client: Client, rep: Report, E: int) -> None:
+    print("\n== 6. SMT 换段取消（第二段不启动、不发布成绩、整核回收释放） ==")
+    # Keep each phase short: the deterministic cancel window is the
+    # SMT_SWITCH_DELAY_MS pause at the phase switch (configured server-side).
+    st, job = client.request("POST", "/smt-comparisons",
+                             {"duration_seconds": 1.0, "name": "smt-switch-cancel"})
+    rep.check("提交长时长 SMT 对照作业返回 201", st == 201, f"status={st}")
+    jid = job["id"]
+
+    # Wait until the solo phase has finished and the job is sitting at the
+    # phase switch, then accept the cancel there.  The server is expected to
+    # run with SMT_SWITCH_DELAY_MS>0 for a deterministic window.
+    saw_switch = False
+    t0 = time.time()
+    switch_deadline = t0 + 20
+    while time.time() < switch_deadline:
+        _s, cur = client.request("GET", f"/jobs/{jid}")
+        names = event_order(cur)
+        if "smt_phase_switch" in names and "smt_parallel_phase_start" not in names:
+            saw_switch = True
+            cs, cancel_resp = client.request("POST", f"/jobs/{jid}/cancel")
+            rep.check("换段窗口内取消被受理（200, cancel_accepted=true）",
+                      cs == 200 and isinstance(cancel_resp, dict)
+                      and cancel_resp.get("cancel_accepted") is True,
+                      f"status={cs} resp={str(cancel_resp)[:200]}")
+            break
+        if cur.get("state") in TERMINAL:
+            break
+        time.sleep(0.01)
+    rep.check("采样到换段检查点（smt_phase_switch 之后、并行段之前）",
+              saw_switch, f"last_events={event_order(cur)}")
+
+    done = client.wait_settled(jid, timeout=40)
+    events = event_order(done)
+    rep.check("换段取消作业终态 cancelled", done["state"] == "cancelled",
+              f"state={done['state']} events={events}")
+    rep.check("单跑段已完成但并行段从未启动",
+              "smt_solo_phase_finished" in events
+              and "smt_parallel_phase_start" not in events
+              and events.count("start_gate_opened") == 1,
+              f"events={events}")
+    rep.check("事件链含 smt_cancel_at_switch",
+              "smt_cancel_at_switch" in events, f"events={events}")
+    rep.check("取消后不发布对照成绩（smt_comparison 为空）",
+              not done.get("smt_comparison"),
+              f"smt={done.get('smt_comparison')}")
+    rep.check("取消后无聚合 ops/s 成绩", done.get("ops_per_second") is None,
+              f"ops={done.get('ops_per_second')}")
+    ts_reap = event_ts(done, "child_reaped")
+    ts_release = event_ts(done, "cores_released")
+    rep.check("先回收子进程再释放整核",
+              ts_reap is not None and ts_release is not None
+              and ts_reap <= ts_release + 1e-6,
+              f"reaped={ts_reap} released={ts_release}")
+
+    st, topo_after = client.request("GET", "/api/topology")
+    free_total = sum(n["free_whole_cores"] for n in topo_after["nodes"])
+    rep.check(f"换段取消回收后空闲整核恢复为 E={E}", free_total == E,
+              f"free={free_total}")
+
+    # Probe: the freed whole core must be usable by a normal job immediately.
+    st, probe = client.request("POST", "/jobs",
+                               {"duration_seconds": 1.0, "physical_cores": 1,
+                                "name": "probe-after-smt-cancel"})
+    rep.check("换段取消后探针作业提交 201", st == 201, f"status={st}")
+    pdone = client.wait_terminal(probe["id"], timeout=45)
+    rep.check("探针作业 succeeded 且 ops>0（腾出的整核可用）",
+              pdone["state"] == "succeeded" and (pdone.get("ops_per_second") or 0) > 0,
+              f"state={pdone['state']} ops/s={pdone.get('ops_per_second')} "
+              f"cpus={pdone.get('bound_cpus')}")
+
+    leftovers = find_bench_workers()
+    rep.check("系统中无残留 app.bench_worker 子进程", not leftovers,
+              f"leftovers={leftovers[:5]}")
+
+
 def find_bench_workers() -> list[str]:
     try:
         out = subprocess.run(["pgrep", "-af", "app.bench_worker"],
@@ -459,6 +672,11 @@ def main() -> int:
     ap.add_argument("--base-url", default="http://127.0.0.1:8000")
     ap.add_argument("--cancel-iterations", type=int, default=2)
     ap.add_argument("--report", default=None)
+    ap.add_argument(
+        "--require-smt-switch",
+        action="store_true",
+        help="要求服务端设置 SMT_SWITCH_DELAY_MS>0，并执行换段取消用例",
+    )
     args = ap.parse_args()
 
     client = Client(args.base_url)
@@ -509,6 +727,9 @@ def main() -> int:
     test_queue(client, E, rep)
     test_rejection(client, E, rep)
     test_cancel_race(client, E, args.cancel_iterations, rep)
+    test_smt_comparison(client, topo, core_map, affinity, online, rep)
+    if args.require_smt_switch:
+        test_smt_switch_cancel(client, rep, E)
 
     passed, failed = rep.summary()
     elapsed = time.time() - rep.started
